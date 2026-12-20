@@ -14,6 +14,9 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname;
 
+    // www.pocketbooth.space -> pocketbooth.space (one address for QR codes and caching)
+    if (url.hostname === 'www.pocketbooth.space') { url.hostname = 'pocketbooth.space'; return Response.redirect(url.toString(), 301); }
+
     if (path === '/api/upload' && req.method === 'POST') {
       let form;
       try { form = await req.formData(); } catch (e) { return json({error: 'bad form'}, 400); }

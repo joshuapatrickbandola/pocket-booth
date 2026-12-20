@@ -17,6 +17,16 @@
 			"remote": true
 		}
 	],
+	"routes": [
+		{
+			"pattern": "pocketbooth.space",
+			"custom_domain": true
+		},
+		{
+			"pattern": "www.pocketbooth.space",
+			"custom_domain": true
+		}
+	],
 	"triggers": {
 		"crons": [
 			"*/30 * * * *"
