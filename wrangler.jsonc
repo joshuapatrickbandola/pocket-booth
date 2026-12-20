@@ -1,0 +1,25 @@
+{
+	"name": "pocket-booth",
+	"main": "worker/index.js",
+	"compatibility_date": "2025-01-01",
+	"assets": {
+		"directory": ".",
+		"binding": "ASSETS"
+	},
+	"r2_buckets": [
+		{
+			"binding": "PHOTOS",
+			"bucket_name": "pocket-booth-photos"
+		},
+		{
+			"bucket_name": "pocket-booth-photos",
+			"binding": "pocket_booth_photos",
+			"remote": true
+		}
+	],
+	"triggers": {
+		"crons": [
+			"*/30 * * * *"
+		]
+	}
+}

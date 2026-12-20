@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Your Pocket Booth photos</title>
+<style>
+  @font-face{font-family:'LINE Seed JP';font-weight:400;src:url(/fonts/LINESeedJP-Regular.woff2) format('woff2')}
+  @font-face{font-family:'LINE Seed JP';font-weight:700;src:url(/fonts/LINESeedJP-Bold.woff2) format('woff2')}
+  *{box-sizing:border-box}
+  body{margin:0;background:#FFFBFA;color:#3D0814;font-family:'LINE Seed JP',system-ui,sans-serif;text-align:center;padding:24px 16px calc(32px + env(safe-area-inset-bottom))}
+  h1{font-size:22px;margin:4px 0 4px}
+  p{margin:4px 0 16px;color:#7a4a54;font-size:14px}
+  img.strip{display:block;max-width:100%;max-height:70vh;margin:0 auto 14px;border-radius:6px;box-shadow:0 6px 24px #3D081422}
+  .btn{display:inline-block;border:3px solid #3D0814;border-radius:14px;padding:12px 26px;font:700 18px inherit;font-family:inherit;color:#3D0814;background:none;text-decoration:none}
+  .live{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-width:640px;margin:20px auto 0}
+  .live canvas{width:100%;aspect-ratio:1;border-radius:8px;background:#3D081412}
+  #gone{display:none}
+</style>
+</head>
+<body>
+<div id="ok">
+  <h1>Your photos</h1>
+  <p>Save them now. This page disappears 10 minutes after your session.</p>
+  <img class="strip" id="strip" alt="Your photo strip">
+  <a class="btn" id="save" download="pocket-booth.png">Save strip</a>
+  <div class="live" id="live"></div>
+</div>
+<div id="gone"><h1>These photos have expired</h1><p>Photos are kept for 10 minutes. Visit the booth again to take new ones.</p></div>
+<script>
+const id = location.pathname.split('/').pop(), base = '/api/photo/' + id + '/';
+const strip = document.getElementById('strip'), save = document.getElementById('save');
+function gone() { document.getElementById('ok').style.display = 'none'; document.getElementById('gone').style.display = 'block'; }
+strip.onerror = gone;
+strip.src = save.href = base + 'strip.png';
+fetch(base + 'meta.json').then(r => r.ok ? r.json() : Promise.reject()).then(meta => {
+  (meta.live || []).forEach((l, i) => {
+    const img = new Image(); img.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = l.size; document.getElementById('live').appendChild(c);
+      const g = c.getContext('2d'); let f = 0;
+      setInterval(() => { g.drawImage(img, (f % l.cols) * l.size, Math.floor(f / l.cols) * l.size, l.size, l.size, 0, 0, l.size, l.size); f = (f + 1) % l.n; }, 100);
+    };
+    img.src = base + 'live' + i + '.jpg';
+  });
+}).catch(() => {});
+</script>
+</body>
+</html>

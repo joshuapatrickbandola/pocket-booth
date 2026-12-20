@@ -1,0 +1,64 @@
+// Pocket Booth API: temporary photo storage in R2. Photos live for TTL_MS, then 404.
+// POST /api/upload            multipart: strip (png), meta (json), live0..liveN (jpg) -> {id}
+// GET  /api/photo/:id/:name   serves a stored file (until it expires)
+// GET  /p/:id                 viewer page (static viewer.html)
+const TTL_MS = 10 * 60 * 1000;
+const MAX_FILE = 4 * 1024 * 1024;
+const MAX_FILES = 12;
+const NAME_OK = /^(strip\.png|meta\.json|live\d\.jpg)$/;
+
+const json = (o, status = 200) => new Response(JSON.stringify(o), {status, headers: {'content-type': 'application/json'}});
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname;
+
+    if (path === '/api/upload' && req.method === 'POST') {
+      let form;
+      try { form = await req.formData(); } catch (e) { return json({error: 'bad form'}, 400); }
+      const entries = [...form.entries()].filter(([, v]) => typeof v !== 'string');
+      if (!entries.length || entries.length > MAX_FILES) return json({error: 'bad file count'}, 400);
+      const bytes = crypto.getRandomValues(new Uint8Array(9));
+      const id = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
+      const created = String(Date.now());
+      for (const [name, file] of entries) {
+        if (!NAME_OK.test(name) || file.size > MAX_FILE) return json({error: 'bad file ' + name}, 400);
+      }
+      const meta = form.get('meta');
+      await Promise.all([
+        ...entries.map(([name, file]) => env.PHOTOS.put(id + '/' + name, file.stream(), {httpMetadata: {contentType: file.type}, customMetadata: {created}})),
+        env.PHOTOS.put(id + '/meta.json', typeof meta === 'string' ? meta.slice(0, 2000) : '{}', {httpMetadata: {contentType: 'application/json'}, customMetadata: {created}}),
+      ]);
+      return json({id});
+    }
+
+    const m = path.match(/^\/api\/photo\/([\w-]{12})\/([\w.]+)$/);
+    if (m && req.method === 'GET') {
+      if (!NAME_OK.test(m[2])) return new Response('Not found', {status: 404});
+      const obj = await env.PHOTOS.get(m[1] + '/' + m[2]);
+      if (!obj) return new Response('Not found', {status: 404});
+      if (Date.now() - Number(obj.customMetadata && obj.customMetadata.created || 0) > TTL_MS) {
+        await env.PHOTOS.delete(m[1] + '/' + m[2]);
+        return new Response('Expired', {status: 410});
+      }
+      return new Response(obj.body, {headers: {'content-type': obj.httpMetadata.contentType || 'application/octet-stream', 'cache-control': 'private, no-store'}});
+    }
+
+    const v = path.match(/^\/p\/([\w-]{12})$/);
+    if (v) return env.ASSETS.fetch(new Request(new URL('/viewer', url), req));
+
+    return env.ASSETS.fetch(req);
+  },
+
+  // Cron (see wrangler.jsonc): delete expired photos so the bucket stays empty.
+  async scheduled(event, env) {
+    let cursor;
+    do {
+      const list = await env.PHOTOS.list({cursor, include: ['customMetadata']});
+      const dead = list.objects.filter(o => Date.now() - Number(o.customMetadata && o.customMetadata.created || 0) > TTL_MS).map(o => o.key);
+      if (dead.length) await env.PHOTOS.delete(dead);
+      cursor = list.truncated ? list.cursor : undefined;
+    } while (cursor);
+  },
+};
