@@ -11,38 +11,88 @@
   body{margin:0;background:#FFFBFA;color:#3D0814;font-family:'LINE Seed JP',system-ui,sans-serif;text-align:center;padding:24px 16px calc(32px + env(safe-area-inset-bottom))}
   h1{font-size:22px;margin:4px 0 4px}
   p{margin:4px 0 16px;color:#7a4a54;font-size:14px}
-  img.strip{display:block;max-width:100%;max-height:70vh;margin:0 auto 14px;border-radius:6px;box-shadow:0 6px 24px #3D081422}
-  .btn{display:inline-block;border:3px solid #3D0814;border-radius:14px;padding:12px 26px;font:700 18px inherit;font-family:inherit;color:#3D0814;background:none;text-decoration:none}
-  .live{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-width:640px;margin:20px auto 0}
-  .live canvas{width:100%;aspect-ratio:1;border-radius:8px;background:#3D081412}
+  #view{display:block;max-width:100%;max-height:68vh;margin:0 auto 18px;border-radius:6px;box-shadow:0 6px 24px #3D081422;background:#fff}
+  .row{display:flex;flex-direction:column;gap:10px;max-width:340px;margin:0 auto}
+  .btn{display:block;width:100%;border:3px solid #3D0814;border-radius:14px;padding:13px 20px;font:700 17px 'LINE Seed JP',system-ui,sans-serif;color:#3D0814;background:none;text-decoration:none;cursor:pointer}
+  .btn.primary{background:#3D0814;color:#FFFBFA}
+  .btn[disabled]{opacity:.5;cursor:default}
   #gone{display:none}
 </style>
 </head>
 <body>
 <div id="ok">
   <h1>Your photos</h1>
-  <p>Save them now. This page disappears 10 minutes after your session.</p>
-  <img class="strip" id="strip" alt="Your photo strip">
-  <a class="btn" id="save" download="pocket-booth.png">Save strip</a>
-  <div class="live" id="live"></div>
+  <p>Your live photos play inside the strip. Save them now: this page disappears 10 minutes after your session.</p>
+  <canvas id="view"></canvas>
+  <div class="row">
+    <button class="btn primary" id="saveLive" disabled>Preparing live strip…</button>
+    <button class="btn" id="saveStill" disabled>Save photo strip</button>
+  </div>
 </div>
 <div id="gone"><h1>These photos have expired</h1><p>Photos are kept for 10 minutes. Visit the booth again to take new ones.</p></div>
 <script>
 const id = location.pathname.split('/').pop(), base = '/api/photo/' + id + '/';
-const strip = document.getElementById('strip'), save = document.getElementById('save');
+const view = document.getElementById('view'), saveLive = document.getElementById('saveLive'), saveStill = document.getElementById('saveStill');
+const HOLD = 6;   // ticks (0.1 s) to rest on the final still at the end of every loop
+const touch = matchMedia('(pointer:coarse)').matches;
 function gone() { document.getElementById('ok').style.display = 'none'; document.getElementById('gone').style.display = 'block'; }
-strip.onerror = gone;
-strip.src = save.href = base + 'strip.png';
-fetch(base + 'meta.json').then(r => r.ok ? r.json() : Promise.reject()).then(meta => {
-  (meta.live || []).forEach((l, i) => {
-    const img = new Image(); img.onload = () => {
-      const c = document.createElement('canvas'); c.width = c.height = l.size; document.getElementById('live').appendChild(c);
-      const g = c.getContext('2d'); let f = 0;
-      setInterval(() => { g.drawImage(img, (f % l.cols) * l.size, Math.floor(f / l.cols) * l.size, l.size, l.size, 0, 0, l.size, l.size); f = (f + 1) % l.n; }, 100);
-    };
-    img.src = base + 'live' + i + '.jpg';
-  });
-}).catch(() => {});
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+
+(async () => {
+  let meta, strip, stripBlob;
+  try {
+    const sr = await fetch(base + 'strip.png'); if (!sr.ok) throw 0;
+    stripBlob = await sr.blob(); strip = await loadImg(URL.createObjectURL(stripBlob));
+    meta = await (await fetch(base + 'meta.json')).json();
+  } catch (e) { return gone(); }
+
+  const sheets = await Promise.all((meta.live || []).map((l, i) => loadImg(base + 'live' + i + '.jpg').catch(() => null)));
+  const W = meta.W || strip.width, H = meta.H || strip.height, cells = meta.cells || [];
+  const maxN = Math.max(0, ...(meta.live || []).map(l => l.n)), loop = maxN + HOLD;
+  view.width = W; view.height = H;
+
+  // draw the strip at a given tick; every clip is aligned to end on the final still
+  function draw(g, tick, scale) {
+    g.drawImage(strip, 0, 0, W * scale, H * scale);
+    for (const c of cells) {
+      const l = c.live == null ? null : meta.live[c.live], sh = l && sheets[c.live]; if (!sh) continue;
+      const f = Math.max(0, Math.min(l.n - 1, tick % loop - (maxN - l.n))), [x, y, w, h] = c.r, a = w / h, s = l.size;
+      let sw = s, sh2 = s; if (a >= 1) sh2 = s / a; else sw = s * a;
+      g.drawImage(sh, (f % l.cols) * s + (s - sw) / 2, Math.floor(f / l.cols) * s + (s - sh2) / 2, sw, sh2, x * scale, y * scale, w * scale, h * scale);
+    }
+  }
+  const vg = view.getContext('2d'); let tick = 0;
+  draw(vg, 0, 1); setInterval(() => draw(vg, tick++, 1), 100);
+
+  async function deliver(blob, name) {
+    const file = new File([blob], name, {type: blob.type});
+    if (touch && navigator.canShare && navigator.canShare({files: [file]})) { try { await navigator.share({files: [file]}); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  }
+  saveStill.disabled = false; saveStill.onclick = () => deliver(stripBlob, 'pocket-booth-strip.png');
+
+  // render the animated strip to a video in the background so it is ready (and shareable) when tapped
+  let video = null;
+  try {
+    if (!maxN || !window.MediaRecorder) throw 0;
+    const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)); if (!mime) throw 0;
+    const sc = Math.min(1, 1280 / Math.max(W, H)), cv = document.createElement('canvas'); cv.width = Math.round(W * sc / 2) * 2; cv.height = Math.round(H * sc / 2) * 2;
+    const g = cv.getContext('2d'), rec = new MediaRecorder(cv.captureStream(30), {mimeType: mime, videoBitsPerSecond: 4e6}), chunks = [];
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    const done = new Promise(r => rec.onstop = r);
+    const LOOPS = 3; let t = 0; draw(g, 0, sc); rec.start();
+    const timer = setInterval(() => {
+      draw(g, t++, sc); saveLive.textContent = 'Preparing live strip…';
+      if (t >= LOOPS * loop) { clearInterval(timer); setTimeout(() => rec.stop(), 150); }
+    }, 100);
+    await done;
+    video = new Blob(chunks, {type: mime.split(';')[0]});
+  } catch (e) { video = null; }
+  if (video && video.size) {
+    const ext = video.type.includes('mp4') ? 'mp4' : 'webm';
+    saveLive.disabled = false; saveLive.textContent = 'Save photo strip with live photos'; saveLive.onclick = () => deliver(video, 'pocket-booth-live.' + ext);
+  } else { saveLive.style.display = 'none'; }
+})();
 </script>
 </body>
 </html>

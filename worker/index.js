@@ -28,7 +28,7 @@ export default {
       const meta = form.get('meta');
       await Promise.all([
         ...entries.map(([name, file]) => env.PHOTOS.put(id + '/' + name, file.stream(), {httpMetadata: {contentType: file.type}, customMetadata: {created}})),
-        env.PHOTOS.put(id + '/meta.json', typeof meta === 'string' ? meta.slice(0, 2000) : '{}', {httpMetadata: {contentType: 'application/json'}, customMetadata: {created}}),
+        env.PHOTOS.put(id + '/meta.json', typeof meta === 'string' ? meta.slice(0, 4000) : '{}', {httpMetadata: {contentType: 'application/json'}, customMetadata: {created}}),
       ]);
       return json({id});
     }

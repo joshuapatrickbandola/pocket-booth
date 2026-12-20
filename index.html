@@ -596,15 +596,18 @@ const up = {state: 'idle', url: null, token: 0};
 async function startUpload() {
   const tok = ++up.token; up.state = 'busy'; up.url = null; uiDirty = true;
   try {
-    const fid = FILTERS[S.filter].id, form = new FormData(), meta = {live: []};
+    const L = S.layout, fid = FILTERS[S.filter].id, form = new FormData(), meta = {W: L.W, H: L.H, live: [], cells: []};
     form.append('strip.png', await finalBlob(), 'strip.png');
     const COLS = 6, SZ = 160;
     for (let k = 0; k < S.picked.length; k++) {
-      const frames = S.live[S.picked[k]] || []; if (!frames.length) continue;
-      const sheet = document.createElement('canvas'); sheet.width = COLS * SZ; sheet.height = Math.ceil(frames.length / COLS) * SZ; const g = sheet.getContext('2d');
-      frames.forEach((f, i) => g.drawImage(filterCanvas(f, fid), (i % COLS) * SZ, Math.floor(i / COLS) * SZ, SZ, SZ));
-      const i = meta.live.length; meta.live.push({n: frames.length, cols: COLS, size: SZ});
-      form.append('live' + i + '.jpg', await new Promise(r => sheet.toBlob(r, 'image/jpeg', 0.8)), 'live' + i + '.jpg');
+      const frames = S.live[S.picked[k]] || [], cell = L.cells[k].map(Math.round); let li = null;
+      if (frames.length) {
+        const sheet = document.createElement('canvas'); sheet.width = COLS * SZ; sheet.height = Math.ceil(frames.length / COLS) * SZ; const g = sheet.getContext('2d');
+        frames.forEach((f, i) => g.drawImage(filterCanvas(f, fid), (i % COLS) * SZ, Math.floor(i / COLS) * SZ, SZ, SZ));
+        li = meta.live.length; meta.live.push({n: frames.length, cols: COLS, size: SZ});
+        form.append('live' + li + '.jpg', await new Promise(r => sheet.toBlob(r, 'image/jpeg', 0.8)), 'live' + li + '.jpg');
+      }
+      meta.cells.push({r: cell, live: li});   // cell k of the strip plays live clip li
     }
     form.append('meta', JSON.stringify(meta));
     const r = await fetch('/api/upload', {method: 'POST', body: form}); if (!r.ok) throw new Error(r.status);
