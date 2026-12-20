@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pocket Booth camera test</title>
+<link rel="preload" href="fonts/LINESeedJP-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   html,body{margin:0;height:100%;background:#16161a;overflow:hidden;font-family:system-ui,-apple-system,sans-serif;color:#eee}
   canvas#scene{display:block;width:100%;height:100%;touch-action:none}
   #hud{position:fixed;left:0;right:0;top:0;padding:calc(8px + env(safe-area-inset-top)) 12px 10px;font-size:12px;line-height:1.5;background:linear-gradient(#000a,#0000);pointer-events:none;white-space:pre-line}
   #hud b{font-weight:600}
+  #hud{display:none}html.debug #hud{display:block}  /* debug readout is for us only: add ?debug to the URL to see it */
   #bar{display:none!important;position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:10px 12px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(#0000,#000a)}
   button{font:600 14px system-ui,sans-serif;color:#fff;background:#3a1420;border:1px solid #7a1428;border-radius:999px;padding:10px 16px;touch-action:manipulation}
   button.primary{background:#7a1428;border-color:#c9a24a}
@@ -36,7 +38,8 @@
   #loader .track b{display:block;height:100%;width:var(--p,8%);background:#c9a24a;border-radius:2px;transition:width .3s ease}
   #loader .track.indet b{width:35%;animation:slide 1.3s ease-in-out infinite}
   @keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
-  #ltext{font:500 13px system-ui,sans-serif;color:#b8b0a4;letter-spacing:.04em;text-align:center;min-height:1.2em}
+  #loader .logo{width:min(64vw,300px);height:auto;margin-bottom:14px;filter:brightness(0) invert(.97)}  /* logo is dark burgundy: tint it cream for the dark loader */
+  #ltext{font:700 16px 'LINE Seed JP',system-ui,sans-serif;color:#F3E6DC;letter-spacing:.03em;text-align:center;min-height:1.2em}
   #hud{z-index:10}
   #hint{position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;max-width:88vw;text-align:center;padding:10px 18px;border-radius:999px;background:#2a0910cc;color:#F3E6CF;border:1px solid #C9A24A88;font:600 14px system-ui,sans-serif;display:none}
   @font-face{font-family:'LINE Seed JP';font-weight:400;font-display:swap;src:url(fonts/LINESeedJP-Regular.woff2) format('woff2')}
@@ -47,6 +50,7 @@
 <body>
 <canvas id="scene"></canvas>
 <div id="loader"><div class="stage">
+  <img class="logo" src="logo.png" width="718" height="312" alt="Pocket Booth">
   <div class="track indet" id="ltrack"><b id="lbar"></b></div>
   <div id="ltext">Setting up the booth…</div>
 </div></div>
@@ -79,6 +83,7 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 
 const $ = id => document.getElementById(id);
 const hud = $('hud'), msg = $('msg');
+if (/[?&]debug\b/.test(location.search)) document.documentElement.classList.add('debug');
 const BUILD = 'build 38';
 const diag = {cam:'not started', res:'–', gum:'–', err:'–'};
 let modelStage = 'fetching model';
@@ -576,8 +581,9 @@ function drawUI(now) {
       txt('Save or Share still work', 940, 690, 28, '#7a4a54', 'center');
     }
     const bw = canShareFiles ? 190 : 260, bx = canShareFiles ? 745 : 810; ux.strokeStyle = INK; ux.lineWidth = 5;
-    rr(bx, 755, bw, 90, 22); ux.stroke(); txt('Save', bx + bw / 2, 805, 40, INK, 'center', 700); hit(bx, 755, bw, 90, saveFinal);
-    if (canShareFiles) { const sx = bx + bw + 20; rr(sx, 755, bw, 90, 22); ux.stroke(); txt('Share', sx + bw / 2, 805, 40, INK, 'center', 700); hit(sx, 755, bw, 90, shareFinal); }
+    const label = (t, cx, cy, color) => { ux.font = `700 40px ${FONT}`; ux.fillStyle = color; ux.textAlign = 'center'; ux.textBaseline = 'alphabetic'; ux.fillText(t, cx, cy + ux.measureText('H').actualBoundingBoxAscent / 2); };  // optically centred on the capital letters
+    rr(bx, 755, bw, 90, 22); ux.fillStyle = INK; ux.fill(); label('Save', bx + bw / 2, 800, PAPER); hit(bx, 755, bw, 90, saveFinal);
+    if (canShareFiles) { const sx = bx + bw + 20; rr(sx, 755, bw, 90, 22); ux.stroke(); label('Share', sx + bw / 2, 800, INK); hit(sx, 755, bw, 90, shareFinal); }
   } else if (s === 'confirm') {
     chrome({}); buttons = []; ux.fillStyle = PAPER; ux.fillRect(0, 0, UW, UH); txt('Leave the booth?', UW / 2, 360, 80); txt('Your photos from this session will be lost.', UW / 2, 460, 34, '#7a4a54');
     txt('←  Stay', 495, 636, 42, INK, 'center'); hit(330, 580, 330, 110, () => { cap.paused = false; setScreen(S._from || 'steps'); });
