@@ -498,8 +498,8 @@ function chrome(o) {
   ux.strokeStyle = INK; ux.lineWidth = 12; ux.lineCap = 'round'; ux.beginPath(); ux.moveTo(1252, 92); ux.lineTo(1308, 148); ux.moveTo(1308, 92); ux.lineTo(1252, 148); ux.stroke(); hit(1215, 55, 150, 150, () => { S._from = ui.screen; setScreen('confirm'); });
   if (o.title) { const lines = o.title.split('\n'); lines.forEach((t, i) => txt(t, UW / 2, (lines.length > 1 ? 165 : 150) + i * 92 - (lines.length > 1 ? 0 : 0), 78)); }
   if (o.sub) txt(o.sub, UW / 2, o.subY || 240, 32, '#7a4a54');
-  if (o.back) { txt('←  Back', 95, 915, 40, INK, 'left'); hit(70, 865, 280, 100, o.back); }
-  if (o.cont) { const dis = o.disabled; txt((o.contLabel || 'Continue') + '  →', 1305, 915, 40, dis ? '#c9b6ba' : INK, 'right'); if (!dis) hit(1000, 865, 340, 100, o.cont); }
+  if (o.back) { txt('←  Back', 95, 915, 40, INK, 'left', 700); hit(70, 865, 280, 100, o.back); }
+  if (o.cont) { const dis = o.disabled; txt((o.contLabel || 'Continue') + '  →', 1305, 915, 40, dis ? '#c9b6ba' : INK, 'right', 700); if (!dis) hit(1000, 865, 340, 100, o.cont); }
 }
 function previewBox(canvas, cx, cy, maxW, maxH) { const k = Math.min(maxW / canvas.width, maxH / canvas.height), w = canvas.width * k, h = canvas.height * k; ux.drawImage(canvas, cx - w / 2, cy - h / 2, w, h); }
 function tile(i, x, y, w, h, num, label, icon) {
@@ -571,13 +571,13 @@ function drawUI(now) {
     if (up.url) { drawQR(780, 320, 320, up.url); txt('Scan to get your live photos', 940, 690, 30, INK, 'center', 700); txt('Includes the 3 seconds before every shot · ready for 10 min', 940, 732, 24, '#7a4a54'); }
     else {
       ux.strokeStyle = INK; ux.lineWidth = 6; rr(770, 310, 340, 340, 20); ux.stroke();
-      if (up.state === 'error') { txt("Couldn't upload", 940, 460, 34, INK, 'center', 700); txt('Tap to try again', 940, 510, 28, '#7a4a54', 'center'); hit(770, 310, 340, 340, startUpload); }
-      else txt('Making your QR…', 940, 485, 34, INK, 'center', 700);
+      if (up.state === 'error') { txt("Couldn't", 940, 440, 34, INK, 'center', 700); txt('upload', 940, 485, 34, INK, 'center', 700); txt('Tap to try again', 940, 545, 26, '#7a4a54', 'center'); hit(770, 310, 340, 340, startUpload); }
+      else { txt('Making', 940, 455, 34, INK, 'center', 700); txt('your QR…', 940, 500, 34, INK, 'center', 700); }
       txt('Save or Share still work', 940, 690, 28, '#7a4a54', 'center');
     }
-    const bw = canShareFiles ? 190 : 260, bx = canShareFiles ? 745 : 810; ux.strokeStyle = INK; ux.lineWidth = 4;
-    txt('Save  ↓', bx + bw / 2, 805, 40, INK, 'center'); hit(bx, 755, bw, 90, saveFinal);
-    if (canShareFiles) { txt('Share  →', bx + bw + 20 + bw / 2, 805, 40, INK, 'center'); hit(bx + bw + 20, 755, bw, 90, shareFinal); }
+    const bw = canShareFiles ? 190 : 260, bx = canShareFiles ? 745 : 810; ux.strokeStyle = INK; ux.lineWidth = 5;
+    rr(bx, 755, bw, 90, 22); ux.stroke(); txt('Save', bx + bw / 2, 805, 40, INK, 'center', 700); hit(bx, 755, bw, 90, saveFinal);
+    if (canShareFiles) { const sx = bx + bw + 20; rr(sx, 755, bw, 90, 22); ux.stroke(); txt('Share', sx + bw / 2, 805, 40, INK, 'center', 700); hit(sx, 755, bw, 90, shareFinal); }
   } else if (s === 'confirm') {
     chrome({}); buttons = []; ux.fillStyle = PAPER; ux.fillRect(0, 0, UW, UH); txt('Leave the booth?', UW / 2, 360, 80); txt('Your photos from this session will be lost.', UW / 2, 460, 34, '#7a4a54');
     txt('←  Stay', 495, 636, 42, INK, 'center'); hit(330, 580, 330, 110, () => { cap.paused = false; setScreen(S._from || 'steps'); });
