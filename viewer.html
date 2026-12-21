@@ -80,6 +80,7 @@ const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onlo
 
   // draw the strip at a given tick; every clip is aligned to end on the final still
   function draw(g, tick, scale) {
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';   // the default ("low") is what makes scaled photos look blocky
     g.drawImage(strip, 0, 0, W * scale, H * scale);
     for (const c of cells) {
       const l = c.live == null ? null : meta.live[c.live], sh = l && sheets[c.live]; if (!sh) continue;

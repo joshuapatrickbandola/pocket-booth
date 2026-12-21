@@ -461,16 +461,26 @@ function drawVideo(c, dx, dy, dw, dh) {          // mirrored (selfie), centre-cr
 }
 function grab() { const c = document.createElement('canvas'); c.width = 800; c.height = 600; drawVideo(c.getContext('2d'), 0, 0, 800, 600); return c; }
 
-// live-photo buffer: the last 3 seconds (30 frames @ 10 fps, 320x240, same 4:3 framing as the stills)
-const RING = 30, RW = 320, RH = 240, RCOLS = 6, ring = []; let ringI = 0, ringLast = 0;
-for (let i = 0; i < RING; i++) { const c = document.createElement('canvas'); c.width = RW; c.height = RH; ring.push(c); }
+// live-photo buffer: the last 3 seconds (30 frames @ 10 fps). Frames are captured in the exact shape of a photo cell of the chosen layout,
+// so no pixels are wasted on parts that get cropped away. The size is set per layout: bigger when few photos are picked (the viewer must
+// decode every clip, so the total pixel count is capped to stay safe on phones).
+const RING = 30, RCOLS = 6, ring = []; let RW = 320, RH = 240, ringI = 0, ringLast = 0;
+function setupRing(L) {
+  const [, , cw, ch] = L.cells[0], a = cw / ch, budget = Math.min(250000, 24e6 / (L.n * RING), cw * ch);   // pixels per frame
+  const w = Math.max(160, Math.round(Math.sqrt(budget * a) / 2) * 2), h = Math.max(120, Math.round(w / a / 2) * 2);
+  if (w !== RW || h !== RH || ring.length !== RING) {
+    RW = w; RH = h; ring.length = 0;
+    for (let i = 0; i < RING; i++) { const c = document.createElement('canvas'); c.width = RW; c.height = RH; c.getContext('2d').imageSmoothingQuality = 'high'; ring.push(c); }
+  }
+  ringI = 0; ringLast = 0;
+}
 function ringTick(now) { if (now - ringLast < 100) return; ringLast = now; drawVideo(ring[ringI % RING].getContext('2d'), 0, 0, RW, RH); ringI++; }
-// pack the buffer into one sprite-sheet JPEG right away, so 8 shots cost ~3 MB of memory instead of ~70 MB of raw frames
+// pack the buffer into one sprite-sheet JPEG right away, so 8 shots cost a few MB of memory instead of ~100 MB of raw frames
 function ringSnapshot() {
   const n = Math.min(ringI, RING); if (!n) return Promise.resolve(null);
-  const sheet = document.createElement('canvas'); sheet.width = RCOLS * RW; sheet.height = Math.ceil(n / RCOLS) * RH; const g = sheet.getContext('2d');
-  for (let k = 0; k < n; k++) g.drawImage(ring[(ringI - n + k) % RING], (k % RCOLS) * RW, Math.floor(k / RCOLS) * RH);
-  return new Promise(r => sheet.toBlob(b => r(b ? {n, blob: b} : null), 'image/jpeg', 0.85));
+  const w = RW, h = RH, sheet = document.createElement('canvas'); sheet.width = RCOLS * w; sheet.height = Math.ceil(n / RCOLS) * h; const g = sheet.getContext('2d');
+  for (let k = 0; k < n; k++) g.drawImage(ring[(ringI - n + k) % RING], (k % RCOLS) * w, Math.floor(k / RCOLS) * h);
+  return new Promise(r => sheet.toBlob(b => r(b ? {n, blob: b, w, h} : null), 'image/jpeg', 0.9));
 }
 
 // ---------- layouts, frames, filters ----------
@@ -656,9 +666,9 @@ async function startUpload() {
         if (fid !== 'none') {   // the filter runs on the whole sprite sheet at once, then it is re-encoded
           const img = await new Promise((res, rej) => { const i = new Image(), u = URL.createObjectURL(lv.blob); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = rej; i.src = u; });
           const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
-          blob = await new Promise(r => filterCanvas(c, fid).toBlob(r, 'image/jpeg', 0.85));
+          blob = await new Promise(r => filterCanvas(c, fid).toBlob(r, 'image/jpeg', 0.92));
         }
-        li = meta.live.length; meta.live.push({n: lv.n, cols: RCOLS, w: RW, h: RH});
+        li = meta.live.length; meta.live.push({n: lv.n, cols: RCOLS, w: lv.w, h: lv.h});
         form.append('live' + li + '.jpg', blob, 'live' + li + '.jpg');
       }
       meta.cells.push({r: cell, live: li});   // cell k of the strip plays live clip li
@@ -687,7 +697,7 @@ function uiTick(now) {
   if (uiDirty || (ui.screen === 'capture' && now - uiLastDraw > 33)) { uiDirty = false; uiLastDraw = now; drawUI(now); }
 }
 async function startCapture() {
-  const id = ++runId; S.shots = []; S.live = []; S.picked = []; cap.idx = 0; cap.count = 0; cap.paused = false; cap.msg = 'Get ready!'; setScreen('capture'); await sleep(2200);
+  const id = ++runId; setupRing(S.layout); S.shots = []; S.live = []; S.picked = []; cap.idx = 0; cap.count = 0; cap.paused = false; cap.msg = 'Get ready!'; setScreen('capture'); await sleep(2200);
   for (let i = 0; i < 8; i++) {
     if (id !== runId) return; cap.idx = i; cap.msg = '';
     for (let n = 5; n >= 1; n--) { while (cap.paused && id === runId) await sleep(100); cap.count = n; if (id !== runId) return; await sleep(1000); }
