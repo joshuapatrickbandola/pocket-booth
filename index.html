@@ -580,7 +580,7 @@ function drawUI(now) {
     if (up.url) { drawQR(780, 320, 320, up.url); txt('Scan to get your live photos', 940, 690, 30, INK, 'center', 700); txt('Includes the 3 seconds before every shot · ready for 10 min', 940, 732, 24, '#7a4a54'); }
     else {
       ux.strokeStyle = INK; ux.lineWidth = 6; rr(770, 310, 340, 340, 20); ux.stroke();
-      if (up.state === 'error') { txt("Couldn't", 940, 440, 34, INK, 'center', 700); txt('upload', 940, 485, 34, INK, 'center', 700); txt('Tap to try again', 940, 545, 26, '#7a4a54', 'center'); hit(770, 310, 340, 340, startUpload); }
+      if (up.state === 'error') { txt("Couldn't", 940, 440, 34, INK, 'center', 700); txt('upload', 940, 485, 34, INK, 'center', 700); txt('Tap to try again', 940, 545, 26, '#7a4a54', 'center'); if (up.err) txt(up.err, 940, 590, 20, '#a58a90', 'center'); hit(770, 310, 340, 340, startUpload); }
       else { txt('Making', 940, 455, 34, INK, 'center', 700); txt('your QR…', 940, 500, 34, INK, 'center', 700); }
       txt('Save or Share still work', 940, 690, 28, '#7a4a54', 'center');
     }
@@ -620,10 +620,14 @@ async function startUpload() {
       meta.cells.push({r: cell, live: li});   // cell k of the strip plays live clip li
     }
     form.append('meta', JSON.stringify(meta));
-    const r = await fetch('/api/upload', {method: 'POST', body: form}); if (!r.ok) throw new Error(r.status);
+    let r;
+    for (let attempt = 0; ; attempt++) {   // one automatic retry: mobile networks drop the first request now and then
+      try { r = await fetch('/api/upload', {method: 'POST', body: form}); if (!r.ok) throw new Error('HTTP ' + r.status); break; }
+      catch (e) { if (attempt >= 1 || tok !== up.token) throw e; await sleep(1200); }
+    }
     const {id} = await r.json(); if (tok !== up.token) return;
-    up.url = location.origin + '/p/' + id; up.state = 'done';
-  } catch (e) { if (tok === up.token) up.state = 'error'; }
+    up.url = location.origin + '/p/' + id; up.state = 'done'; up.err = '';
+  } catch (e) { console.error('upload failed', e); if (tok === up.token) { up.state = 'error'; up.err = String((e && (e.message || e.name)) || e).slice(0, 30); } }
   uiDirty = true;
 }
 let canShareFiles = false;
