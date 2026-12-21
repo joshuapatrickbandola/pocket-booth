@@ -5,6 +5,7 @@
 const TTL_MS = 10 * 60 * 1000;
 const MAX_FILE = 4 * 1024 * 1024;
 const MAX_FILES = 12;
+const MAX_BODY = 12 * 1024 * 1024;
 const NAME_OK = /^(strip\.png|meta\.json|live\d\.jpg)$/;
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), {status, headers: {'content-type': 'application/json'}});
@@ -18,6 +19,13 @@ export default {
     if (url.hostname === 'www.pocketbooth.space') { url.hostname = 'pocketbooth.space'; return Response.redirect(url.toString(), 301); }
 
     if (path === '/api/upload' && req.method === 'POST') {
+      // 1. refuse oversized bodies before reading them (a real session is well under 2 MB)
+      if (Number(req.headers.get('content-length') || 0) > MAX_BODY) return json({error: 'too large'}, 413);
+      // 2. rate limit per client IP (see "ratelimits" in wrangler.jsonc). Only the booth device uploads, so a normal session never gets near this.
+      if (env.UPLOAD_LIMITER) {
+        const {success} = await env.UPLOAD_LIMITER.limit({key: req.headers.get('cf-connecting-ip') || 'unknown'});
+        if (!success) return json({error: 'too many uploads, slow down'}, 429);
+      }
       let form;
       try { form = await req.formData(); } catch (e) { return json({error: 'bad form'}, 400); }
       const entries = [...form.entries()].filter(([, v]) => typeof v !== 'string');
