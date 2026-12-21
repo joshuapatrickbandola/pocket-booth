@@ -25,12 +25,16 @@
   .btn[disabled]{border-color:#c9b6ba;color:#c9b6ba;cursor:default}
   .btn.solid[disabled]{background:#c9b6ba;color:#FFFBFA}
   #gone{display:none}
+  #timer{display:inline-block;margin:0 0 16px;padding:7px 16px;border:2px solid #3D0814;border-radius:999px;font:400 15px 'LINE Seed JP',system-ui,sans-serif;color:#3D0814;visibility:hidden}
+  #timer b{font-weight:700;font-variant-numeric:tabular-nums}
+  #timer.low{background:#3D0814;color:#FFFBFA}   /* last minute: fills in, like the solid buttons */
 </style>
 </head>
 <body>
 <div id="ok">
   <h1>Your photos</h1>
-  <p>Your live photos play inside the strip. Save them now: this page disappears 10 minutes after your session.</p>
+  <p>Your live photos play inside the strip. Save them before time runs out.</p>
+  <div id="timer">Expires in <b id="left">10:00</b></div>
   <canvas id="view"></canvas>
   <div class="row">
     <button class="btn solid" id="saveLive" disabled>Preparing live strip…</button>
@@ -44,12 +48,27 @@ const view = document.getElementById('view'), saveLive = document.getElementById
 const HOLD = 6;   // ticks (0.1 s) to rest on the final still at the end of every loop
 const touch = matchMedia('(pointer:coarse)').matches;
 function gone() { document.getElementById('ok').style.display = 'none'; document.getElementById('gone').style.display = 'block'; }
+// countdown to expiry. Counts down on the phone's own stopwatch from the time the server reported, so a wrong phone clock doesn't matter.
+let countdown = null;
+function startCountdown(ms) {
+  const timer = document.getElementById('timer'), left = document.getElementById('left'), end = performance.now() + ms;
+  function tick() {
+    const r = Math.max(0, end - performance.now()), s = Math.ceil(r / 1000);
+    left.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    timer.classList.toggle('low', s <= 60);
+    timer.style.visibility = 'visible';
+    if (r <= 0) { clearInterval(countdown); gone(); }
+  }
+  tick(); countdown = setInterval(tick, 250);
+}
 const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 
 (async () => {
   let meta, strip, stripBlob;
   try {
     const sr = await fetch(base + 'strip.png'); if (!sr.ok) throw 0;
+    const expiresIn = Number(sr.headers.get('x-expires-in'));
+    if (expiresIn > 0) startCountdown(expiresIn);
     stripBlob = await sr.blob(); strip = await loadImg(URL.createObjectURL(stripBlob));
     meta = await (await fetch(base + 'meta.json')).json();
   } catch (e) { return gone(); }

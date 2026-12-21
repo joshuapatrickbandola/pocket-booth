@@ -53,7 +53,9 @@ export default {
         await env.PHOTOS.delete(m[1] + '/' + m[2]);
         return new Response('Expired', {status: 410});
       }
-      return new Response(obj.body, {headers: {'content-type': obj.httpMetadata.contentType || 'application/octet-stream', 'cache-control': 'private, no-store'}});
+      // x-expires-in: milliseconds left, by the server's clock (the viewer's countdown must not depend on the visitor's phone clock)
+      const left = Math.max(0, TTL_MS - (Date.now() - Number(obj.customMetadata && obj.customMetadata.created || 0)));
+      return new Response(obj.body, {headers: {'content-type': obj.httpMetadata.contentType || 'application/octet-stream', 'cache-control': 'private, no-store', 'x-expires-in': String(left)}});
     }
 
     const v = path.match(/^\/p\/([\w-]{12})$/);
