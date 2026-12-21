@@ -426,11 +426,17 @@ function drawVideo(c, dx, dy, dw, dh) {          // mirrored (selfie), centre-cr
 }
 function grab() { const c = document.createElement('canvas'); c.width = 800; c.height = 600; drawVideo(c.getContext('2d'), 0, 0, 800, 600); return c; }
 
-// live-photo buffer: the last 3 seconds (30 frames @ 10 fps, 160 px)
-const RING = 30, ring = [], ringT = []; let ringI = 0, ringLast = 0;
-for (let i = 0; i < RING; i++) { const c = document.createElement('canvas'); c.width = c.height = 160; ring.push(c); }
-function ringTick(now) { if (now - ringLast < 100) return; ringLast = now; drawVideo(ring[ringI % RING].getContext('2d'), 0, 0, 160, 160); ringI++; }
-function ringSnapshot() { const n = Math.min(ringI, RING), out = []; for (let k = 0; k < n; k++) { const src = ring[(ringI - n + k) % RING], c = document.createElement('canvas'); c.width = c.height = 160; c.getContext('2d').drawImage(src, 0, 0); out.push(c); } return out; }
+// live-photo buffer: the last 3 seconds (30 frames @ 10 fps, 320x240, same 4:3 framing as the stills)
+const RING = 30, RW = 320, RH = 240, RCOLS = 6, ring = []; let ringI = 0, ringLast = 0;
+for (let i = 0; i < RING; i++) { const c = document.createElement('canvas'); c.width = RW; c.height = RH; ring.push(c); }
+function ringTick(now) { if (now - ringLast < 100) return; ringLast = now; drawVideo(ring[ringI % RING].getContext('2d'), 0, 0, RW, RH); ringI++; }
+// pack the buffer into one sprite-sheet JPEG right away, so 8 shots cost ~3 MB of memory instead of ~70 MB of raw frames
+function ringSnapshot() {
+  const n = Math.min(ringI, RING); if (!n) return Promise.resolve(null);
+  const sheet = document.createElement('canvas'); sheet.width = RCOLS * RW; sheet.height = Math.ceil(n / RCOLS) * RH; const g = sheet.getContext('2d');
+  for (let k = 0; k < n; k++) g.drawImage(ring[(ringI - n + k) % RING], (k % RCOLS) * RW, Math.floor(k / RCOLS) * RH);
+  return new Promise(r => sheet.toBlob(b => r(b ? {n, blob: b} : null), 'image/jpeg', 0.85));
+}
 
 // ---------- layouts, frames, filters ----------
 const INK = '#3D0814', PAPER = '#FFFBFA';
@@ -608,14 +614,17 @@ async function startUpload() {
   try {
     const L = S.layout, fid = FILTERS[S.filter].id, form = new FormData(), meta = {W: L.W, H: L.H, live: [], cells: []};
     form.append('strip.png', await finalBlob(), 'strip.png');
-    const COLS = 6, SZ = 160;
     for (let k = 0; k < S.picked.length; k++) {
-      const frames = S.live[S.picked[k]] || [], cell = L.cells[k].map(Math.round); let li = null;
-      if (frames.length) {
-        const sheet = document.createElement('canvas'); sheet.width = COLS * SZ; sheet.height = Math.ceil(frames.length / COLS) * SZ; const g = sheet.getContext('2d');
-        frames.forEach((f, i) => g.drawImage(filterCanvas(f, fid), (i % COLS) * SZ, Math.floor(i / COLS) * SZ, SZ, SZ));
-        li = meta.live.length; meta.live.push({n: frames.length, cols: COLS, size: SZ});
-        form.append('live' + li + '.jpg', await new Promise(r => sheet.toBlob(r, 'image/jpeg', 0.8)), 'live' + li + '.jpg');
+      const lv = await S.live[S.picked[k]], cell = L.cells[k].map(Math.round); let li = null;
+      if (lv && lv.blob) {
+        let blob = lv.blob;
+        if (fid !== 'none') {   // the filter runs on the whole sprite sheet at once, then it is re-encoded
+          const img = await new Promise((res, rej) => { const i = new Image(), u = URL.createObjectURL(lv.blob); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = rej; i.src = u; });
+          const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
+          blob = await new Promise(r => filterCanvas(c, fid).toBlob(r, 'image/jpeg', 0.85));
+        }
+        li = meta.live.length; meta.live.push({n: lv.n, cols: RCOLS, w: RW, h: RH});
+        form.append('live' + li + '.jpg', blob, 'live' + li + '.jpg');
       }
       meta.cells.push({r: cell, live: li});   // cell k of the strip plays live clip li
     }

@@ -3,9 +3,9 @@
 // GET  /api/photo/:id/:name   serves a stored file (until it expires)
 // GET  /p/:id                 viewer page (static viewer.html)
 const TTL_MS = 10 * 60 * 1000;
-const MAX_FILE = 4 * 1024 * 1024;
+const MAX_FILE = 8 * 1024 * 1024;
 const MAX_FILES = 12;
-const MAX_BODY = 12 * 1024 * 1024;
+const MAX_BODY = 24 * 1024 * 1024;
 const NAME_OK = /^(strip\.png|meta\.json|live\d\.jpg)$/;
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), {status, headers: {'content-type': 'application/json'}});
