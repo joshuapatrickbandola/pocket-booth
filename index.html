@@ -514,9 +514,12 @@ const inkFor = h => hexLum(h) > 0.55 ? INK : PAPER;
 function hsv2hex(h, s, v) { const f = n => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return '#' + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); }
 const stepsImg = new Image(); stepsImg.onload = () => { uiDirty = true; }; stepsImg.src = 'steps.png';
 const logoImg = new Image(), tintCache = {}; let uiDirty = true;
-logoImg.onload = () => { uiDirty = true; addLogoDecal(); }; logoImg.src = 'logo.png';
+// Safari can report a width before the image has fully downloaded and decoded; building a texture (or a cached tint) from that
+// half-loaded image gives a logo with its right and bottom cut off. So everything waits for a complete, decoded image.
+logoImg.onload = () => { (logoImg.decode ? logoImg.decode() : Promise.resolve()).catch(() => {}).then(() => { uiDirty = true; addLogoDecal(); }); }; logoImg.src = 'logo.png';
+const logoReady = () => logoImg.complete && logoImg.naturalWidth > 0;
 function logoTint(color) {
-  if (!logoImg.naturalWidth) return null; if (tintCache[color]) return tintCache[color];
+  if (!logoReady()) return null; if (tintCache[color]) return tintCache[color];
   const c = document.createElement('canvas'); c.width = logoImg.naturalWidth; c.height = logoImg.naturalHeight; const x = c.getContext('2d');
   x.drawImage(logoImg, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height); return tintCache[color] = c;
 }
@@ -708,8 +711,9 @@ async function startCapture() {
 // logo on the outside of the booth (the wall side without the mirror)
 let decalDone = false;
 function addLogoDecal() {
-  if (decalDone || !logoImg.naturalWidth || !boothRoot) return; decalDone = true;
-  const tex = new THREE.Texture(logoImg); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+  if (decalDone || !logoReady() || !boothRoot) return; decalDone = true;
+  const lc = document.createElement('canvas'); lc.width = logoImg.naturalWidth; lc.height = logoImg.naturalHeight; lc.getContext('2d').drawImage(logoImg, 0, 0);   // copy forces a full decode
+  const tex = new THREE.CanvasTexture(lc); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
   const w = 1.5, m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * logoImg.naturalHeight / logoImg.naturalWidth), new THREE.MeshStandardMaterial({map: tex, transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2}));
   m.position.set(4.075, 3.65, 0); m.rotation.y = Math.PI / 2; boothRoot.add(m);
 }
