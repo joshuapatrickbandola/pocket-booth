@@ -42,6 +42,16 @@
   #loader .track b{display:block;height:100%;width:var(--p,8%);background:#c9a24a;border-radius:2px;transition:width .3s ease}
   #loader .track.indet b{width:35%;animation:slide 1.3s ease-in-out infinite}
   @keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+  /* error screen: same look as the loader, with a message and buttons */
+  #fail{position:fixed;inset:0;z-index:30;background:#101014;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:'LINE Seed JP',system-ui,sans-serif;color:#F3E6DC}
+  #fail.show{display:flex}
+  #fail img{width:min(56vw,240px);height:auto;margin-bottom:14px;filter:brightness(0) invert(.97)}
+  #fail h2{font:700 22px 'LINE Seed JP',system-ui,sans-serif;margin:0}
+  #fail p{margin:0;max-width:340px;font-size:15px;line-height:1.55;color:#b8b0a4}
+  #fail small{max-width:340px;font-size:11px;color:#6f685f;word-break:break-word}
+  #fail .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+  #fail button{font:700 17px 'LINE Seed JP',system-ui,sans-serif;color:#F3E6DC;background:none;border:2px solid #F3E6DC;border-radius:22px;padding:13px 26px;cursor:pointer}
+  #fail button.solid{background:#F3E6DC;color:#101014}
   #loader .logo{width:min(64vw,300px);height:auto;margin-bottom:14px;filter:brightness(0) invert(.97)}  /* logo is dark burgundy: tint it cream for the dark loader */
   #ltext{font:700 16px 'LINE Seed JP',system-ui,sans-serif;color:#F3E6DC;letter-spacing:.03em;text-align:center;min-height:1.2em}
   #hud{z-index:10}
@@ -69,11 +79,30 @@
   <button id="bStep" class="primary">Step in</button>
   <button id="bOpen">Open</button><button id="bClose">Close</button><button id="bGlow">Glow: on</button>
 </div>
+<div id="fail"><img src="logo.png" width="718" height="312" alt="Pocket Booth"><h2 id="failTitle"></h2><p id="failText"></p><small id="failDetail"></small><div class="row" id="failRow"></div></div>
+<script>
+// Error screen. Plain script (not a module) so it still works if the 3D library or the main script fails to load.
+(function () {
+  var el = document.getElementById('fail');
+  window.showFail = function (title, text, actions, detail) {
+    document.getElementById('failTitle').textContent = title;
+    document.getElementById('failText').textContent = text || '';
+    document.getElementById('failDetail').textContent = /[?&]debug\b/.test(location.search) && detail ? detail : '';
+    var row = document.getElementById('failRow'); row.textContent = '';
+    (actions || []).forEach(function (a) { var b = document.createElement('button'); b.textContent = a.label; if (a.solid) b.className = 'solid'; b.onclick = a.fn; row.appendChild(b); });
+    el.classList.add('show');
+  };
+  window.hideFail = function () { el.classList.remove('show'); };
+  window.reloadAction = { label: 'Try again', solid: true, fn: function () { location.reload(); } };
+  // nothing loaded after 45 s (very slow network, or a blocked file): say so instead of spinning forever
+  setTimeout(function () { if (!window.__booted) showFail('Taking too long', 'The booth is slow to load. Check your connection and try again.', [reloadAction]); }, 45000);
+})();
+</script>
 <script src="qr.js"></script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
-<script type="module">
+<script type="module" onerror="showFail('Couldn\u2019t load the booth','A file the booth needs didn\u2019t load. Check your connection and try again.',[reloadAction])">
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -98,7 +127,12 @@ const showMsg = t => { msg.textContent = t; msg.style.display = t ? 'block' : 'n
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- 3D scene ----------
-const renderer = new THREE.WebGLRenderer({canvas: $('scene'), antialias: true});
+const renderer = (() => {
+  try { return new THREE.WebGLRenderer({canvas: $('scene'), antialias: true}); }
+  catch (e) { showFail('Your browser can\u2019t show the booth', 'Pocket Booth needs 3D graphics. Try Safari or Chrome, and make sure your browser is up to date.', [reloadAction], String(e && e.message || e)); throw e; }
+})();
+// iOS drops the graphics context when it runs short of memory: say so instead of showing a frozen or black screen
+renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); showFail('The booth stopped', 'Your device ran out of graphics memory. Close other tabs and apps, then start again.', [{label: 'Start again', solid: true, fn: () => location.reload()}]); });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -278,7 +312,7 @@ function setLoader(text, pct) {
   if (pct == null) { ltrack.classList.add('indet'); }
   else { ltrack.classList.remove('indet'); lbar.style.setProperty('--p', pct + '%'); ltrack.style.setProperty('--p', pct + '%'); }
 }
-function hideLoader() { const l = $('loader'); l.classList.add('done'); setTimeout(() => l.remove(), 900); }
+function hideLoader() { window.__booted = true; hideFail(); const l = $('loader'); l.classList.add('done'); setTimeout(() => l.remove(), 900); }
 async function fetchWithProgress(url) {
   const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
   const total = +r.headers.get('content-length') || 0;
@@ -369,6 +403,7 @@ async function loadModel() {
       buildScene(gltf); modelErr = ''; hideLoader(); updateHint(); return;
     } catch (e) { setLoader('Something went wrong loading the booth.', null); modelErr += (modelErr ? ' | ' : '') + url + ': ' + (e && e.message || e); tris = 0; }
   }
+  if (!window.__booted) showFail('Couldn\u2019t load the booth', navigator.onLine === false ? 'You seem to be offline. Connect to the internet and try again.' : 'The booth didn\u2019t finish loading. Check your connection and try again.', [reloadAction], modelErr);
 }
 loadModel();
 
@@ -677,7 +712,16 @@ function updateHint() { setHint(mode !== 'explore' ? '' : curtainOpen ? 'Tap the
 async function sit() {
   if (busy) return; busy = true; setHint(''); showMsg('');
   try { await startCamera(); }
-  catch (e) { diag.cam = 'failed'; diag.err = diag.err !== '–' ? diag.err : `${e.name}: ${e.message}`; showMsg('Camera could not start.\n' + diag.err + '\n\nAllow camera access for this site and tap the stool again.'); busy = false; updateHint(); return; }
+  catch (e) {
+    diag.cam = 'failed'; diag.err = diag.err !== '–' ? diag.err : `${e.name}: ${e.message}`; busy = false; updateHint();
+    const n = e && e.name, again = {label: 'Try again', solid: true, fn: () => { hideFail(); sit(); }}, close = {label: 'Not now', fn: hideFail};
+    let title = 'Camera couldn\u2019t start', text = 'Something stopped the camera from starting. Try again.';
+    if (!window.isSecureContext || !navigator.mediaDevices) { title = 'Open the secure address'; text = 'The camera only works on the secure address: https://pocketbooth.space'; }
+    else if (n === 'NotAllowedError' || n === 'SecurityError') { title = 'The camera is blocked'; text = 'Pocket Booth needs your camera for the photos. Allow camera access for this site in your browser settings, then try again.'; }
+    else if (n === 'NotFoundError' || n === 'OverconstrainedError') { title = 'No camera found'; text = 'Pocket Booth needs a front camera. Check that your device has one and that nothing is covering it.'; }
+    else if (n === 'NotReadableError' || n === 'AbortError') { title = 'The camera is busy'; text = 'Another app may be using the camera. Close it, then try again.'; }
+    showFail(title, text, [again, close], diag.err); return;
+  }
   if (!curtainOpen) { curtainOpen = true; playDoor('CurtainOpen'); }
   mode = 'inside'; await flyTo(INSIDE); controls.enabled = false;
   initUI();
